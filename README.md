@@ -46,3 +46,5 @@ Veriler `%LOCALAPPDATA%\HafifMuzik` klasöründedir. Uygulamayı kaldırmak içi
 ## Geliştirme
 
 Linux'ta `mono-complete` kuruluyken `./build.sh` testleri çalıştırır ve `dist/HafifMuzik.exe` üretir. Kod, Windows'un içindeki derleyiciyle uyumlu kalması için C# 5 ile sınırlıdır.
+
+`indirme-sayfasi/`, hazır paketin indirildiği tek sayfalık sitedir. Yerelde görmek için: `python3 -m http.server 43817 --bind 127.0.0.1 -d indirme-sayfasi`. Uygulama değişince içindeki `HafifMuzik.zip` ve sayfadaki SHA-256 değeri de yenilenmelidir.

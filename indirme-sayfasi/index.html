@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hafif Müzik - İndir</title>
+<meta name="description" content="Tarayıcı açmadan YouTube'dan müzik dinlemek için küçük Windows uygulaması.">
+<style>
+  :root { color-scheme: dark; --back: #16151a; --panel: #1f1e25; --line: #35333e; --ink: #f0eef3; --muted: #aba7b5; --accent: #ff7a59; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--back); color: var(--ink); font: 17px/1.6 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: clamp(40px, 10vh, 104px) 24px 64px; }
+  h1 { font-size: clamp(38px, 9vw, 56px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 14px; }
+  .lead { color: var(--muted); margin: 0 0 30px; max-width: 46ch; }
+  .button { display: inline-block; background: var(--accent); color: var(--back); font-weight: 650; font-size: 20px; padding: 15px 34px; border-radius: 12px; text-decoration: none; }
+  .button:hover { background: #ff9478; }
+  .button:focus-visible, summary:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .meta { color: var(--muted); font-size: 15px; margin: 12px 0 48px; }
+  h2 { font-size: 21px; margin: 0 0 12px; }
+  ol { margin: 0 0 36px; padding-left: 24px; }
+  li { padding: 5px 0 5px 6px; }
+  li::marker { color: var(--accent); font-weight: 650; }
+  details { border-top: 1px solid var(--line); padding: 14px 0; }
+  details:last-of-type { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 10px 0 4px; }
+  code { font: 14px/1.5 Consolas, monospace; background: var(--panel); padding: 2px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hafif Müzik</h1>
+  <p class="lead">Tarayıcı açmadan YouTube'dan müzik dinlemek için küçük bir Windows uygulaması.</p>
+  <a class="button" href="HafifMuzik.zip" download>İndir</a>
+  <p class="meta">Zip dosyası, 86 KB. 64 bit Windows 10 veya 11.</p>
+
+  <h2>Kurulum</h2>
+  <ol>
+    <li>İnen <code>HafifMuzik.zip</code> dosyasına sağ tıkla, <b>Tümünü ayıkla</b>'yı seç.</li>
+    <li>Açılan klasörde <code>HafifMuzik.exe</code> dosyasına çift tıkla.</li>
+    <li><b>İndir ve kur</b>'a bas. Bir kereliğine yaklaşık 130 MB iner.</li>
+    <li>Masaüstüne gelen <b>Hafif Müzik</b> kısayolunu kullan.</li>
+  </ol>
+
+  <details>
+    <summary>Windows mavi bir uyarı gösterdi</summary>
+    <p>Uygulama imzalı olmadığı için çıkar. <b>Ek bilgi</b>'ye, sonra <b>Yine de çalıştır</b>'a bas. Hazır dosyaya güvenmek istemezsen <code>kaynak-kod</code> klasöründeki <code>derle.bat</code> uygulamayı kendi bilgisayarında koddan üretir.</p>
+  </details>
+  <details>
+    <summary>Dosyanın doğru indiğini kontrol et</summary>
+    <p>PowerShell'de <code>Get-FileHash HafifMuzik.zip</code> yaz. Çıkan SHA-256 değeri şu olmalı:</p>
+    <p><code>DD324066F3F57325398A4E5113D31BBBF40F7245290BA5556517DC8107BAD0BF</code></p>
+  </details>
+</main>
+</body>
+</html>
