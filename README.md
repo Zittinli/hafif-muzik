@@ -11,12 +11,11 @@ YouTube kayıtlarını bilgisayara indiren küçük bir Windows uygulaması. yt-
 
 ## İndirme
 
-1. Bu sayfayı aç: https://github.com/Zittinli/hafif-muzik
-2. Dosya listesinde **HafifMuzik.zip** satırına tıkla.
-3. Sağ üstteki **Download raw file** düğmesine bas. Dosya İndirilenler klasörüne iner.
+1. Bu sayfayı aç: https://github.com/Zittinli/hafif-muzik/releases/latest
+2. **Assets** başlığının altındaki **HafifMuzik.zip** dosyasına tıkla. Dosya İndirilenler klasörüne iner.
 
 Doğrudan indirme adresi:
-https://github.com/Zittinli/hafif-muzik/raw/main/HafifMuzik.zip
+https://github.com/Zittinli/hafif-muzik/releases/latest/download/HafifMuzik.zip
 
 ## Kurulum
 
