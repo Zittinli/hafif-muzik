@@ -160,6 +160,7 @@ namespace HafifMuzik
                     e.Graphics.DrawPath(pen, p);
                 }
             };
+            searchFrame.Resize += delegate { searchFrame.Invalidate(); };
             searchFrame.MouseDown += delegate { search.Focus(); };
             search.BorderStyle = BorderStyle.None;
             search.BackColor = Theme.Panel;
@@ -380,6 +381,8 @@ namespace HafifMuzik
                 string error = null;
                 try { work(); }
                 catch (Exception ex) { error = ex.Message; }
+                // İndirme ve arşiv açma tamponları, uygulama boştayken RAM'de kalmasın.
+                GC.Collect();
                 Post(delegate { done(error); });
             });
             t.IsBackground = true;

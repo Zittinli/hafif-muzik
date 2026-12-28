@@ -105,16 +105,16 @@ namespace HafifMuzik
         {
             string s = (raw ?? "").ToLowerInvariant().Replace('\u2019', '\'');
             if (s.Contains("not a bot") || s.Contains("http error 429"))
-                return "YouTube bu bağlantıdan gelen istekleri geçici olarak engelledi. VPN açıksa kapatıp biraz sonra dene.";
+                return "YouTube isteği engelledi. VPN varsa kapat, biraz sonra dene.";
             if (s.Contains("getaddrinfo") || s.Contains("failed to resolve") || s.Contains("timed out") || s.Contains("unable to connect"))
                 return "İnternete ulaşılamıyor. Bağlantını kontrol et.";
             if (s.Contains("private") || s.Contains("playlist does not exist"))
-                return "Bu içerik gizli. Listeyi \"liste dışı\" ya da \"herkese açık\" yaparsan açılır.";
+                return "Bulunamadı ya da gizli. Listeni \"liste dışı\" yaparsan açılır.";
             if (s.Contains("video unavailable") || s.Contains("not available"))
-                return "Bu şarkı kaldırılmış ya da bulunduğun ülkede açılmıyor.";
+                return "Bu şarkı kaldırılmış ya da ülkende açılmıyor.";
             if (s.Contains("confirm your age"))
                 return "Bu şarkı yaş sınırlı olduğu için hesapsız açılmıyor.";
-            return "Açılamadı. Tekrarlarsa sağ üstteki menüden \"YouTube desteğini güncelle\"yi dene.";
+            return "Açılamadı. Menüden \"YouTube desteğini güncelle\"yi dene.";
         }
     }
 
