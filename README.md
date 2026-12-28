@@ -1,50 +1,32 @@
 # Hafif Müzik
 
-Tarayıcı açmadan YouTube'dan müzik dinlemek için küçük bir Windows uygulaması. İçinde tarayıcı motoru (Chrome/Electron) yoktur.
+YouTube kayıtlarını bilgisayara indirmek için küçük bir Windows uygulaması. yt-dlp kurulu olmayan bilgisayarlarda da çalışır: ilk açılışta gereken parçaları kendisi indirir.
 
-- Şarkı arama, YouTube ve YouTube Music liste bağlantısı açma
-- Sıradaki şarkıya otomatik geçme, karışık çalma, ileri sarma, ses ayarı
-- Bilgisayarda saklanan favoriler
-- Klavyedeki medya tuşları
-- Anlık RAM göstergesi
+- Şarkı adı veya YouTube / YouTube Music bağlantısı
+- Varsayılan indirme biçimi MP3
+- İstenirse M4A, OPUS, WAV, FLAC, MP4, WEBM, MKV
+- İndirilenlerin listesi
+- Tek tuşla dosyayı açma
 
 ## Çalıştırma
 
-64 bit Windows 10 veya 11 gerekir, ek program gerekmez.
+64 bit Windows 10 veya 11 gerekir.
 
-1. `derle.bat` dosyasına çift tıkla. Windows'un içindeki C# derleyicisi `HafifMuzik.exe` dosyasını üretir ve açar.
-2. İlk açılışta **İndir ve kur**'a bas. Yaklaşık 130 MB iner.
-3. Masaüstüne gelen **Hafif Müzik** kısayolunu kullan. İndirdiğin klasörü silebilirsin. Kısayolu silersen menüdeki **Masaüstüne kısayol ekle** ile geri getirebilirsin.
+1. `HafifMuzik.exe` dosyasını aç. Kaynak koddan üretmek için `derle.bat` dosyasına çift tıkla.
+2. İlk açılışta **İndir ve kur**'a bas. Yaklaşık 190 MB iner.
+3. Masaüstündeki **Hafif Müzik** kısayolunu kullan.
 
-Kısayollar: `Ctrl+F` arama, `Enter` seçili şarkıyı çalma, `Boşluk` (liste seçiliyken) duraklatma.
+## Kullanım
 
-Şarkılar açılmamaya başlarsa sağ üstteki menüden **YouTube desteğini güncelle**'yi seç.
+1. Üste şarkı adını yaz veya bağlantıyı yapıştır, **Ara**'ya bas.
+2. Alttan biçimi seç. Başlangıçta MP3 seçilidir.
+3. Listeden kaydı seçip **İndir**'e bas. Çift tıklamak da indirir.
+4. **İndirilenler** sekmesinde **Dosyayı aç**'a bas veya satıra çift tıkla.
 
-## Nasıl çalışıyor?
+Dosyalar `Müzik\Hafif Müzik` klasörüne kaydedilir.
 
-| Parça | Görevi | Ne zaman çalışır? |
-| --- | --- | --- |
-| `HafifMuzik.exe` | Pencere ve liste | Sürekli |
-| [mpv](https://mpv.io) | Sesi çalar, görüntüyü hiç açmaz | İlk şarkıdan sonra |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Arama yapar, ses adresini bulur | Birkaç saniye |
-| [deno](https://deno.com) | yt-dlp'nin YouTube betiklerini çalıştırır | Birkaç saniye |
+Kayıtlar açılmamaya başlarsa sağ üstteki menüden **YouTube desteğini güncelle**'yi seç.
 
-Güvenlikle ilgili kararlar:
+## Kaldırma
 
-- Yardımcı programlar resmi GitHub sayfalarından iner. SHA-256 özeti tutmayan dosya silinir.
-- Aramaya yazılan metin tek bir argüman olarak kaçırılır, böylece yt-dlp'ye ek komut geçirilemez (`TextUtil.QuoteArg`).
-- Yalnızca YouTube adresleri bağlantı sayılır, geri kalan her şey aramadır (`TextUtil.ToTarget`).
-- Google hesabına giriş yapılmaz, parola veya çerez okunmaz.
-
-Veriler `%LOCALAPPDATA%\HafifMuzik` klasöründedir. Uygulamayı kaldırmak için bu klasörü ve masaüstündeki kısayolu sil.
-
-## Sınırlar
-
-- Hesaba girmediği için Premium ayrıcalıklarını, kişisel önerileri ve gizli listeleri kullanamaz. Liste "liste dışı" veya "herkese açık" olmalıdır.
-- Resmi bir YouTube uygulaması değildir ve YouTube'un kullanım şartlarına uymayabilir.
-
-## Geliştirme
-
-Linux'ta `mono-complete` kuruluyken `./build.sh` testleri çalıştırır ve `dist/HafifMuzik.exe` üretir. Kod, Windows'un içindeki derleyiciyle uyumlu kalması için C# 5 ile sınırlıdır.
-
-`indirme-sayfasi/`, hazır paketin indirildiği tek sayfalık sitedir. Yerelde görmek için: `python3 -m http.server 43817 --bind 127.0.0.1 -d indirme-sayfasi`. Uygulama değişince içindeki `HafifMuzik.zip` ve sayfadaki SHA-256 değeri de yenilenmelidir.
+Masaüstündeki kısayolu, `%LOCALAPPDATA%\HafifMuzik` klasörünü ve istersen `Müzik\Hafif Müzik` klasörünü sil.

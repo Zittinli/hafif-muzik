@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Hafif Müzik")]
 [assembly: AssemblyProduct("Hafif Müzik")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
 
 namespace HafifMuzik
 {
@@ -36,7 +36,6 @@ namespace HafifMuzik
                     MessageBox.Show("Hafif Müzik zaten açık. Görev çubuğuna bak.", "Hafif Müzik");
                     return;
                 }
-                // Eski .NET sürümleri TLS 1.2'yi kendiliğinden açmaz, GitHub ise onu şart koşar.
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                 using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
                 Application.Run(new MainForm());
@@ -46,74 +45,55 @@ namespace HafifMuzik
 
     sealed class MainForm : Form
     {
-        const int WmHotkey = 0x0312;
-        const int KeyNext = 0xB0, KeyPrevious = 0xB1, KeyPlayPause = 0xB3;
-        const int MaxSkips = 3;
-
-        [DllImport("user32.dll")]
-        static extern bool RegisterHotKey(IntPtr window, int id, int modifiers, int key);
-        [DllImport("user32.dll")]
-        static extern bool UnregisterHotKey(IntPtr window, int id);
-
         readonly string dataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HafifMuzik");
-        readonly Store store;
         readonly Components components;
-        readonly Player player;
-        readonly Random random = new Random();
-        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
 
         readonly Panel top = new Panel(), bottom = new Panel(), searchFrame = new Panel(), setup = new Panel();
         readonly TextBox search = new TextBox();
         readonly FlatButton go = new FlatButton("Ara", Glyph.Search);
         readonly FlatButton tabResults = new FlatButton("Arama", Glyph.None);
-        readonly FlatButton tabFavorites = new FlatButton("Favoriler", Glyph.None);
+        readonly FlatButton tabSaved = new FlatButton("İndirilenler", Glyph.None);
         readonly FlatButton menuButton = new FlatButton("Menü", Glyph.Menu);
         readonly TrackList list = new TrackList();
+        readonly SavedList saved = new SavedList();
         readonly Label notice = new Label();
-        readonly Label nowTitle = new Label(), nowChannel = new Label(), elapsed = new Label(), total = new Label(), memory = new Label();
-        readonly Slider seek = new Slider("Şarkının konumu"), volume = new Slider("Ses");
-        readonly FlatButton shuffle = new FlatButton("Karışık çal", Glyph.Shuffle);
-        readonly FlatButton previous = new FlatButton("Önceki", Glyph.Previous);
-        readonly FlatButton play = new FlatButton("Çal", Glyph.Play);
-        readonly FlatButton next = new FlatButton("Sonraki", Glyph.Next);
-        readonly FlatButton heart = new FlatButton("Favorilere ekle", Glyph.Heart);
-        readonly PictureBox volumeIcon = new PictureBox();
+        readonly Label status = new Label(), credit = new CreditLabel();
+        readonly Slider progress = new Slider("İndirme ilerlemesi");
+        readonly FlatButton download = new FlatButton("İndir", Glyph.None);
+        readonly FlatButton open = new FlatButton("Dosyayı aç", Glyph.None);
         readonly Label setupTitle = new Label(), setupText = new Label();
         readonly FlatButton setupButton = new FlatButton("Kur", Glyph.None);
         readonly Slider setupProgress = new Slider("Kurulum ilerlemesi");
         readonly ToolStripMenuItem updateItem = new ToolStripMenuItem("YouTube desteğini güncelle");
         readonly ToolTip tips = new ToolTip();
+        readonly List<FlatButton> formats = new List<FlatButton>();
+        readonly System.Windows.Forms.Timer ramTimer = new System.Windows.Forms.Timer();
+        readonly Label memory = new Label();
 
         List<Track> results = new List<Track>();
-        List<Track> queue = new List<Track>();
-        readonly Stack<Track> history = new Stack<Track>();
-        Track current;
+        List<SavedFile> files = new List<SavedFile>();
         Query query;
-        bool showFavorites;
-        bool shuffling;
-        bool startedAutomatically;
-        int skips;
-        int ticks;
-        string statusText;
-        string resultsNotice = "Bir şarkı ya da sanatçı ara.\nYouTube veya YouTube Music liste bağlantısı da yapıştırabilirsin.";
+        DownloadJob job;
+        bool showSaved;
+        string format = "mp3";
+        string resultsNotice = "Şarkı adı yaz ya da YouTube bağlantısı yapıştır.\nSeçtiğin kayıt varsayılan olarak MP3 iner.";
 
         public MainForm()
         {
-            store = new Store(dataDir);
             components = new Components(dataDir);
-            player = new Player(components, Post);
 
             AutoScaleMode = AutoScaleMode.None;
             Text = "Hafif Müzik";
             Font = Theme.Body;
             BackColor = Theme.Back;
             ForeColor = Theme.Ink;
-            ClientSize = new Size(Theme.S(460), Theme.S(660));
-            MinimumSize = new Size(Theme.S(380), Theme.S(480));
+            ClientSize = new Size(Theme.S(480), Theme.S(700));
+            MinimumSize = new Size(Theme.S(400), Theme.S(520));
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
-            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch (ArgumentException) { }
 
             BuildTop();
             BuildBottom();
@@ -122,28 +102,26 @@ namespace HafifMuzik
             notice.ForeColor = Theme.Muted;
             notice.TextAlign = ContentAlignment.MiddleCenter;
             notice.UseMnemonic = false;
-            list.IsFavorite = store.IsFavorite;
-            list.Activated += delegate(int i)
+            list.Activated += delegate(int i) { StartDownload(results[i]); };
+            saved.Activated += delegate(int i) { OpenFile(files[i].Path); };
+            Controls.AddRange(new Control[] { setup, notice, list, saved, top, bottom });
+
+            ramTimer.Interval = 2000;
+            ramTimer.Tick += delegate
             {
-                queue = new List<Track>(showFavorites ? store.Favorites : results);
-                Start(queue[i], false);
+                if (WindowState != FormWindowState.Minimized)
+                    memory.Text = "RAM: " + Memory.OfSelf() / (1024 * 1024) + " MB";
             };
-            list.HeartClicked += ToggleFavorite;
-            Controls.AddRange(new Control[] { setup, notice, list, top, bottom });
-
-            player.Changed += RefreshPlayer;
-            player.Finished += delegate { Advance(true); };
-            player.Failed += OnFailed;
-
-            timer.Interval = 500;
-            timer.Tick += OnTick;
-            timer.Start();
+            ramTimer.Start();
 
             ShowTab(false);
-            RefreshPlayer();
             setup.Visible = !components.Ready;
             search.Enabled = go.Enabled = updateItem.Enabled = components.Ready;
-            if (components.Ready) AddShortcut(false);
+            if (components.Ready)
+            {
+                RefreshSaved();
+                AddShortcut(false);
+            }
         }
 
         void BuildTop()
@@ -180,24 +158,24 @@ namespace HafifMuzik
             searchFrame.Controls.Add(search);
 
             tabResults.Text = "Arama";
-            tabFavorites.Text = "Favoriler";
-            tabResults.Font = tabFavorites.Font = Theme.Strong;
+            tabSaved.Text = "İndirilenler";
+            tabResults.Font = tabSaved.Font = Theme.Strong;
             tabResults.Click += delegate { ShowTab(false); };
-            tabFavorites.Click += delegate { ShowTab(true); };
+            tabSaved.Click += delegate { ShowTab(true); };
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
             menu.ShowImageMargin = false;
-            updateItem.Click += delegate { UpdateYouTubeSupport(); };
-            ToolStripMenuItem folder = new ToolStripMenuItem("Uygulama klasörünü aç");
-            folder.Click += delegate { Process.Start("explorer.exe", TextUtil.QuoteArg(dataDir)); };
             ToolStripMenuItem shortcut = new ToolStripMenuItem("Masaüstüne kısayol ekle");
             shortcut.Click += delegate { AddShortcut(true); };
-            menu.Items.AddRange(new ToolStripItem[] { shortcut, updateItem, folder });
+            ToolStripMenuItem folder = new ToolStripMenuItem("İndirilenler klasörünü aç");
+            folder.Click += delegate { OpenFolder(); };
+            updateItem.Click += delegate { UpdateYouTubeSupport(); };
+            menu.Items.AddRange(new ToolStripItem[] { shortcut, folder, updateItem });
             foreach (ToolStripItem item in menu.Items) item.ForeColor = Theme.Ink;
             menuButton.Click += delegate { menu.Show(menuButton, new Point(menuButton.Width - menu.PreferredSize.Width, menuButton.Height)); };
 
-            top.Controls.AddRange(new Control[] { searchFrame, go, tabResults, tabFavorites, menuButton });
+            top.Controls.AddRange(new Control[] { searchFrame, go, tabResults, tabSaved, menuButton });
             top.Layout += delegate
             {
                 int m = Theme.S(14), h = Theme.S(42);
@@ -206,7 +184,7 @@ namespace HafifMuzik
                 search.SetBounds(Theme.S(14), (h - search.Height) / 2, searchFrame.Width - Theme.S(28), search.Height);
                 int y = m + h + Theme.S(8), th = Theme.S(32);
                 tabResults.SetBounds(m, y, Theme.S(80), th);
-                tabFavorites.SetBounds(tabResults.Right + Theme.S(4), y, Theme.S(96), th);
+                tabSaved.SetBounds(tabResults.Right + Theme.S(4), y, Theme.S(118), th);
                 menuButton.SetBounds(top.Width - m - Theme.S(36), y, Theme.S(36), th);
             };
         }
@@ -214,72 +192,72 @@ namespace HafifMuzik
         void BuildBottom()
         {
             bottom.BackColor = Theme.Panel;
-            foreach (Label l in new[] { nowTitle, nowChannel, elapsed, total, memory })
+            status.ForeColor = Theme.Muted;
+            status.Font = Theme.Small;
+            status.AutoEllipsis = true;
+            status.UseMnemonic = false;
+            status.Text = "Biçim: MP3";
+            memory.ForeColor = Theme.Muted;
+            memory.Font = Theme.Small;
+            memory.TextAlign = ContentAlignment.MiddleRight;
+            tips.SetToolTip(memory, "Uygulamanın kullandığı RAM");
+
+            foreach (string name in Formats.All)
             {
-                l.AutoSize = false;
-                l.UseMnemonic = false;
-                l.AutoEllipsis = true;
-                l.ForeColor = Theme.Muted;
-                l.Font = Theme.Small;
+                FlatButton chip = new FlatButton(name.ToUpperInvariant(), Glyph.None);
+                chip.Text = name.ToUpperInvariant();
+                chip.Font = Theme.Small;
+                chip.Tag = name;
+                chip.Click += delegate(object sender, EventArgs e)
+                {
+                    format = (string)((FlatButton)sender).Tag;
+                    PaintFormats();
+                    status.Text = "Biçim: " + format.ToUpperInvariant();
+                };
+                formats.Add(chip);
+                bottom.Controls.Add(chip);
             }
-            nowTitle.Font = Theme.Strong;
-            nowTitle.ForeColor = Theme.Ink;
-            total.TextAlign = memory.TextAlign = ContentAlignment.MiddleRight;
-            nowTitle.TextAlign = nowChannel.TextAlign = elapsed.TextAlign = ContentAlignment.MiddleLeft;
-            tips.SetToolTip(memory, "Uygulama ile oynatıcının birlikte kullandığı RAM");
+            PaintFormats();
 
-            play.Filled = true;
-            shuffle.Click += delegate
-            {
-                shuffling = !shuffling;
-                shuffle.Selected = shuffling;
-                shuffle.Invalidate();
-            };
-            previous.Click += delegate { GoBack(); };
-            next.Click += delegate { Advance(false); };
-            play.Click += delegate { TogglePlay(); };
-            heart.Click += delegate { if (current != null) ToggleFavorite(current); };
-            foreach (FlatButton b in new[] { shuffle, previous, play, next, heart, go, menuButton }) tips.SetToolTip(b, b.AccessibleName);
+            progress.ReadOnly = true;
+            progress.Enabled = true;
+            download.Text = "İndir";
+            download.Font = Theme.Strong;
+            download.Filled = true;
+            download.Click += delegate { DownloadSelected(); };
+            open.Text = "Dosyayı aç";
+            open.Font = Theme.Strong;
+            open.Click += delegate { OpenSelected(); };
+            tips.SetToolTip(download, "Seçili kaydı indir");
+            tips.SetToolTip(open, "Seçili dosyayı aç");
 
-            seek.Dragged += delegate(double v) { elapsed.Text = TextUtil.Duration(v * player.Duration); };
-            seek.Committed += delegate(double v) { player.Seek(v * player.Duration); };
-            volume.Value = store.Volume / 100.0;
-            volume.Dragged += delegate(double v)
-            {
-                store.Volume = (int)Math.Round(v * 100);
-                player.SetVolume(store.Volume);
-            };
-            volumeIcon.Paint += delegate(object s, PaintEventArgs e)
-            {
-                Icons.Draw(e.Graphics, Glyph.Volume, new RectangleF(0, 0, volumeIcon.Width, volumeIcon.Height), Theme.Muted);
-            };
-
-            bottom.Controls.AddRange(new Control[]
-            {
-                nowTitle, nowChannel, heart, elapsed, seek, total, shuffle, previous, play, next, volumeIcon, volume, memory
-            });
+            bottom.Controls.AddRange(new Control[] { status, progress, download, open, credit, memory });
             bottom.Layout += delegate
             {
-                int m = Theme.S(16), w = bottom.Width, hs = Theme.S(36);
-                heart.SetBounds(w - m - hs, Theme.S(12), hs, hs);
-                // Yükseklik yazı tipinden alınır; sabit değerler Segoe UI'da ş, ç ve y'nin altını kesiyordu.
-                nowTitle.SetBounds(m, Theme.S(8), heart.Left - m - Theme.S(8), nowTitle.Font.Height + Theme.S(5));
-                nowChannel.SetBounds(m, nowTitle.Bottom, nowTitle.Width, nowChannel.Font.Height + Theme.S(6));
-                int y = Theme.S(58), tw = Theme.S(46), sh = Theme.S(20);
-                elapsed.SetBounds(m, y, tw, sh);
-                total.SetBounds(w - m - tw, y, tw, sh);
-                seek.SetBounds(elapsed.Right, y, total.Left - elapsed.Right, sh);
-
-                int big = Theme.S(48), small = Theme.S(38), cy = Theme.S(108);
-                shuffle.SetBounds(m - Theme.S(8), cy - small / 2, small, small);
-                previous.SetBounds(shuffle.Right + Theme.S(6), cy - small / 2, small, small);
-                play.SetBounds(previous.Right + Theme.S(6), cy - big / 2, big, big);
-                next.SetBounds(play.Right + Theme.S(6), cy - small / 2, small, small);
-                int vx = next.Right + Theme.S(18), icon = Theme.S(18);
-                volumeIcon.SetBounds(vx, cy - icon / 2, icon, icon);
-                volume.SetBounds(volumeIcon.Right + Theme.S(4), cy - sh / 2, w - m - volumeIcon.Right - Theme.S(4), sh);
-                memory.SetBounds(w - m - Theme.S(150), Theme.S(136), Theme.S(150), Theme.S(18));
+                int m = Theme.S(14), w = bottom.Width;
+                int chipW = Math.Max(Theme.S(36), (w - m * 2 - Theme.S(4) * (formats.Count - 1)) / formats.Count), chipH = Theme.S(28), x = m, y = Theme.S(10);
+                foreach (FlatButton chip in formats)
+                {
+                    chip.SetBounds(x, y, chipW, chipH);
+                    x += chipW + Theme.S(4);
+                }
+                status.SetBounds(m, Theme.S(44), w - m * 2 - Theme.S(90), Theme.S(20));
+                memory.SetBounds(w - m - Theme.S(90), Theme.S(44), Theme.S(90), Theme.S(20));
+                progress.SetBounds(m, Theme.S(66), w - m * 2, Theme.S(18));
+                int bh = Theme.S(40), by = Theme.S(92);
+                download.SetBounds(m, by, Theme.S(120), bh);
+                open.SetBounds(download.Right + Theme.S(8), by, Theme.S(130), bh);
+                credit.SetBounds(m, Theme.S(142), Theme.S(180), Theme.S(20));
             };
+        }
+
+        void PaintFormats()
+        {
+            foreach (FlatButton chip in formats)
+            {
+                chip.Selected = (string)chip.Tag == format;
+                chip.Invalidate();
+            }
         }
 
         void BuildSetup()
@@ -288,8 +266,8 @@ namespace HafifMuzik
             setupTitle.Font = Theme.Heading;
             setupTitle.Text = "Bir kerelik kurulum";
             setupText.ForeColor = Theme.Muted;
-            setupText.Text = "Müziği çalmak için üç küçük yardımcı program gerekiyor: mpv, yt-dlp ve deno. "
-                + "Resmi sayfalarından indirilip doğrulanacaklar.\n\nYaklaşık 130 MB iner, diskte 300 MB kadar yer kaplar.";
+            setupText.Text = "İndirmek için üç yardımcı program gerekiyor. Resmi sayfalarından indirilip doğrulanacaklar.\n\n"
+                + "Yaklaşık 190 MB iner. yt-dlp bilgisayarında olmasa da kurulum bunu kendisi yapar.";
             setupButton.Text = "İndir ve kur";
             setupButton.Font = Theme.Strong;
             setupButton.Filled = true;
@@ -299,23 +277,24 @@ namespace HafifMuzik
             setup.Controls.AddRange(new Control[] { setupTitle, setupText, setupProgress, setupButton });
             setup.Layout += delegate
             {
-                int w = Math.Min(Theme.S(340), setup.Width - Theme.S(48)), x = (setup.Width - w) / 2;
+                int w = Math.Min(Theme.S(360), setup.Width - Theme.S(48)), x = (setup.Width - w) / 2;
                 int y = Math.Max(Theme.S(12), (setup.Height - Theme.S(270)) / 2);
                 setupTitle.SetBounds(x, y, w, Theme.S(34));
-                setupText.SetBounds(x, y + Theme.S(42), w, Theme.S(140));
-                setupProgress.SetBounds(x - Theme.S(6), y + Theme.S(188), w + Theme.S(12), Theme.S(20));
-                setupButton.SetBounds(x, y + Theme.S(216), Theme.S(140), Theme.S(42));
+                setupText.SetBounds(x, y + Theme.S(42), w, Theme.S(150));
+                setupProgress.SetBounds(x - Theme.S(6), y + Theme.S(198), w + Theme.S(12), Theme.S(20));
+                setupButton.SetBounds(x, y + Theme.S(226), Theme.S(140), Theme.S(42));
             };
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int w = ClientSize.Width, h = ClientSize.Height, th = Theme.S(106), bh = Theme.S(162);
+            int w = ClientSize.Width, h = ClientSize.Height, th = Theme.S(106), bh = Theme.S(168);
             top.SetBounds(0, 0, w, th);
             bottom.SetBounds(0, h - bh, w, bh);
             Rectangle middle = new Rectangle(0, th, w, Math.Max(0, h - th - bh));
             list.Bounds = middle;
+            saved.Bounds = middle;
             setup.Bounds = middle;
             notice.Bounds = Rectangle.Inflate(middle, -Theme.S(32), -Theme.S(16));
         }
@@ -326,8 +305,6 @@ namespace HafifMuzik
             try { BeginInvoke(action); }
             catch (InvalidOperationException) { }
         }
-
-        // ---- Kurulum ve güncelleme ----
 
         void RunSetup()
         {
@@ -363,35 +340,19 @@ namespace HafifMuzik
                 setup.Visible = false;
                 AddShortcut(false);
                 search.Enabled = go.Enabled = updateItem.Enabled = true;
+                RefreshSaved();
                 search.Focus();
             });
-        }
-
-        void AddShortcut(bool requested)
-        {
-            try
-            {
-                bool created = true;
-                if (requested) Shortcut.Create(dataDir, Application.ExecutablePath);
-                else created = Shortcut.Install(dataDir, Application.ExecutablePath);
-                if (created) ShowStatus("Masaüstüne \"Hafif Müzik\" kısayolu eklendi.");
-            }
-            catch (Exception ex)
-            {
-                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is COMException)) throw;
-                ShowStatus("Kısayol eklenemedi: " + ex.Message);
-            }
         }
 
         void UpdateYouTubeSupport()
         {
             updateItem.Enabled = false;
-            ShowStatus("YouTube desteği güncelleniyor...");
+            status.Text = "YouTube desteği güncelleniyor...";
             InBackground(delegate { components.InstallYtDlp(delegate { }); }, delegate(string error)
             {
                 updateItem.Enabled = true;
-                ShowStatus(error == null ? "YouTube desteği güncellendi."
-                    : "Güncellenemedi. Şarkı yüklenmiyorken tekrar dene.");
+                status.Text = error == null ? "YouTube desteği güncellendi." : "Güncellenemedi. Biraz sonra tekrar dene.";
             });
         }
 
@@ -402,15 +363,12 @@ namespace HafifMuzik
                 string error = null;
                 try { work(); }
                 catch (Exception ex) { error = ex.Message; }
-                // İndirme ve arşiv açma tamponları, uygulama boştayken RAM'de kalmasın.
                 GC.Collect();
                 Post(delegate { done(error); });
             });
             t.IsBackground = true;
             t.Start();
         }
-
-        // ---- Arama ve listeler ----
 
         void Search()
         {
@@ -428,185 +386,272 @@ namespace HafifMuzik
                     query = null;
                     results = found;
                     resultsNotice = error != null ? TextUtil.FriendlyError(error) : "Sonuç bulunamadı. Başka bir yazımla dene.";
-                    if (!showFavorites) ShowTab(false);
+                    if (!showSaved) ShowTab(false);
                 });
             });
         }
 
-        void ShowTab(bool favorites)
+        void ShowTab(bool savedTab)
         {
-            showFavorites = favorites;
-            tabResults.Selected = !favorites;
-            tabFavorites.Selected = favorites;
+            showSaved = savedTab;
+            tabResults.Selected = !savedTab;
+            tabSaved.Selected = savedTab;
             tabResults.Invalidate();
-            tabFavorites.Invalidate();
+            tabSaved.Invalidate();
+            if (savedTab) RefreshSaved();
 
-            List<Track> tracks = favorites ? store.Favorites : results;
-            list.BeginUpdate();
-            list.Items.Clear();
-            list.Items.AddRange(tracks.ToArray());
-            list.EndUpdate();
-            list.Visible = tracks.Count > 0;
-            notice.Visible = tracks.Count == 0;
-            notice.Text = favorites ? "Henüz favorin yok.\nBir şarkının yanındaki kalbe basınca burada görünür." : resultsNotice;
-        }
-
-        void ToggleFavorite(Track t)
-        {
-            try { store.ToggleFavorite(t); }
-            catch (IOException ex) { MessageBox.Show(this, "Favoriler kaydedilemedi: " + ex.Message, Text); }
-            if (showFavorites)
+            list.Visible = !savedTab && results.Count > 0;
+            saved.Visible = savedTab && files.Count > 0;
+            notice.Visible = savedTab ? files.Count == 0 : results.Count == 0;
+            if (savedTab)
             {
-                int topIndex = list.TopIndex;
-                ShowTab(true);
-                if (list.Items.Count > 0) list.TopIndex = Math.Min(topIndex, list.Items.Count - 1);
+                saved.BeginUpdate();
+                saved.Items.Clear();
+                saved.Items.AddRange(files.ToArray());
+                saved.EndUpdate();
+                notice.Text = "Henüz indirilmiş bir şey yok.\nAramadan bir kayıt seçip İndir'e bas.";
             }
-            list.Invalidate();
-            RefreshPlayer();
-        }
-
-        // ---- Çalma ----
-
-        void Start(Track t, bool automatic)
-        {
-            if (current != null && current != t) history.Push(current);
-            Begin(t, automatic);
-        }
-
-        void Begin(Track t, bool automatic)
-        {
-            current = t;
-            startedAutomatically = automatic;
-            if (!automatic) skips = 0;
-            statusText = null;
-            seek.Value = 0;
-            list.PlayingId = t.Id;
-            list.Invalidate();
-            player.Play(t, store.Volume);
-        }
-
-        void TogglePlay()
-        {
-            if (player.Active) player.TogglePause();
-            else if (current != null) Begin(current, false);
-            else if (list.Visible && list.Items.Count > 0)
+            else
             {
-                queue = new List<Track>(showFavorites ? store.Favorites : results);
-                Start(queue[Math.Max(0, list.SelectedIndex)], false);
+                list.BeginUpdate();
+                list.Items.Clear();
+                list.Items.AddRange(results.ToArray());
+                list.EndUpdate();
+                notice.Text = resultsNotice;
             }
+            open.Enabled = savedTab && files.Count > 0;
+            download.Enabled = !savedTab && results.Count > 0 && job == null;
         }
 
-        void Advance(bool automatic)
+        void RefreshSaved()
         {
-            if (queue.Count == 0) return;
-            int i = queue.FindIndex(delegate(Track t) { return current != null && t.Id == current.Id; });
-            if (shuffling && queue.Count > 1)
+            try { files = SavedFile.List(components.Folder); }
+            catch (IOException) { files = new List<SavedFile>(); }
+        }
+
+        void DownloadSelected()
+        {
+            if (showSaved || list.SelectedIndex < 0 || list.SelectedIndex >= results.Count)
             {
-                int pick = random.Next(queue.Count - 1);
-                Start(queue[i >= 0 && pick >= i ? pick + 1 : pick], automatic);
+                status.Text = "Önce listeden bir kayıt seç.";
+                return;
             }
-            else if (i + 1 < queue.Count) Start(queue[i + 1], automatic);
+            StartDownload(results[list.SelectedIndex]);
         }
 
-        void GoBack()
+        void StartDownload(Track track)
         {
-            if (player.Active && player.Position > 5) { player.Seek(0); seek.Value = 0; }
-            else if (history.Count > 0) Begin(history.Pop(), false);
+            if (job != null || !components.Ready) return;
+            download.Enabled = false;
+            progress.Value = 0;
+            status.Text = track.Title;
+            string chosen = format;
+            job = DownloadJob.Start(components, track, chosen,
+                delegate(double part, string step)
+                {
+                    Post(delegate
+                    {
+                        progress.Value = part;
+                        status.Text = step + " · " + track.Title;
+                    });
+                },
+                delegate(string path, string error)
+                {
+                    Post(delegate
+                    {
+                        job = null;
+                        download.Enabled = !showSaved && results.Count > 0;
+                        if (error != null)
+                        {
+                            progress.Value = 0;
+                            status.Text = TextUtil.FriendlyError(error);
+                            tips.SetToolTip(status, status.Text);
+                            return;
+                        }
+                        progress.Value = 1;
+                        status.Text = "İndi: " + Path.GetFileName(path);
+                        tips.SetToolTip(status, path);
+                        RefreshSaved();
+                        if (showSaved) ShowTab(true);
+                    });
+                });
         }
 
-        void OnFailed(string raw)
+        void OpenSelected()
         {
-            // Listedeki tek bozuk şarkı müziği durdurmasın; ama hepsi açılmıyorsa liste boşuna taranmasın.
-            if (startedAutomatically && ++skips < MaxSkips) { Advance(true); return; }
-            ShowStatus(TextUtil.FriendlyError(raw));
+            if (!showSaved) { ShowTab(true); return; }
+            if (saved.SelectedIndex < 0 || saved.SelectedIndex >= files.Count)
+            {
+                status.Text = "Önce indirilenlerden birini seç.";
+                return;
+            }
+            OpenFile(files[saved.SelectedIndex].Path);
         }
 
-        /// <summary>Mesaj, yeni bir şarkı başlayana kadar şarkı bilgisinin yerinde kalır.</summary>
-        void ShowStatus(string text)
+        void OpenFile(string path)
         {
-            statusText = text;
-            RefreshPlayer();
+            if (!File.Exists(path))
+            {
+                status.Text = "Dosya yerinde yok. Listeyi yenilemek için İndirilenler'e tekrar bas.";
+                RefreshSaved();
+                if (showSaved) ShowTab(true);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
 
-        void RefreshPlayer()
+        void OpenFolder()
         {
-            bool playing = player.Active && !player.Paused;
-            if (player.Active && !player.Loading) skips = 0;
-            nowTitle.Text = current == null ? "Çalan bir şey yok" : current.Title;
-            nowChannel.Text = statusText != null ? statusText : current == null ? "Listeden bir şarkıya çift tıkla" : player.Loading ? "Yükleniyor..." : current.Channel;
-            tips.SetToolTip(nowChannel, statusText);
-            Text = current != null && player.Active ? current.Title + " - Hafif Müzik" : "Hafif Müzik";
-
-            play.Glyph = playing ? Glyph.Pause : Glyph.Play;
-            play.AccessibleName = playing ? "Duraklat" : "Çal";
-            tips.SetToolTip(play, play.AccessibleName);
-            bool favorite = store.IsFavorite(current);
-            heart.Glyph = favorite ? Glyph.HeartFull : Glyph.Heart;
-            heart.Selected = favorite;
-            heart.AccessibleName = favorite ? "Favorilerden çıkar" : "Favorilere ekle";
-            tips.SetToolTip(heart, heart.AccessibleName);
-            heart.Enabled = current != null;
-            seek.Enabled = player.Active && !player.Loading;
-            play.Invalidate();
-            heart.Invalidate();
-            seek.Invalidate();
-            RefreshPosition();
+            Directory.CreateDirectory(components.Folder);
+            Process.Start("explorer.exe", TextUtil.QuoteArg(components.Folder));
         }
 
-        void RefreshPosition()
+        void AddShortcut(bool requested)
         {
-            total.Text = TextUtil.Duration(player.Duration);
-            if (seek.Dragging) return;
-            elapsed.Text = TextUtil.Duration(player.Position);
-            seek.Value = player.Duration > 0 ? player.Position / player.Duration : 0;
+            try
+            {
+                bool created = requested;
+                if (requested) Shortcut.Create(dataDir, Application.ExecutablePath);
+                else created = Shortcut.Install(dataDir, Application.ExecutablePath);
+                if (created) status.Text = "Masaüstüne \"Hafif Müzik\" kısayolu eklendi.";
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is COMException)) throw;
+                status.Text = "Kısayol eklenemedi: " + ex.Message;
+            }
         }
-
-        void OnTick(object sender, EventArgs e)
-        {
-            if (WindowState == FormWindowState.Minimized) return;
-            player.PollPosition();
-            RefreshPosition();
-            if (ticks++ % 4 != 0) return;
-            memory.Text = "RAM: " + (Memory.OfSelf() + player.MemoryBytes) / (1024 * 1024) + " MB";
-        }
-
-        // ---- Klavye ve kapanış ----
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
             if (keyData == (Keys.Control | Keys.A) && search.Focused) { search.SelectAll(); return true; }
-            if (keyData == Keys.Space && list.Focused) { TogglePlay(); return true; }
+            if (keyData == Keys.Enter && list.Focused && list.SelectedIndex >= 0)
+            {
+                StartDownload(results[list.SelectedIndex]);
+                return true;
+            }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            ramTimer.Stop();
+            if (query != null) query.Cancel();
+            if (job != null) job.Cancel();
+            base.OnFormClosed(e);
+        }
+    }
+
+    /// <summary>İndirilen dosyaların listesi. Çift tıklamak ya da Enter dosyayı açar.</summary>
+    sealed class SavedList : ListBox
+    {
+        int hoverIndex = -1;
+        Bitmap row;
+        public event Action<int> Activated;
+
+        public SavedList()
+        {
+            AccessibleName = "İndirilenler";
+            DrawMode = DrawMode.OwnerDrawFixed;
+            BorderStyle = BorderStyle.None;
+            IntegralHeight = false;
+            ItemHeight = Theme.S(54);
+            BackColor = Theme.Back;
+            ForeColor = Theme.Ink;
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Theme.DarkTitleBar(this);
-            foreach (int key in new[] { KeyNext, KeyPrevious, KeyPlayPause }) RegisterHotKey(Handle, key, 0, key);
+            Theme.DarkScrollbars(this);
         }
 
-        protected override void WndProc(ref Message m)
+        int RowAt(Point p)
         {
-            if (m.Msg == WmHotkey)
-                switch (m.WParam.ToInt32())
-                {
-                    case KeyNext: Advance(false); break;
-                    case KeyPrevious: GoBack(); break;
-                    case KeyPlayPause: TogglePlay(); break;
-                }
-            base.WndProc(ref m);
+            int i = Items.Count == 0 ? -1 : IndexFromPoint(p);
+            return i >= 0 && i < Items.Count && GetItemRectangle(i).Contains(p) ? i : -1;
         }
 
-        protected override void OnFormClosed(FormClosedEventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e)
         {
-            timer.Stop();
-            foreach (int key in new[] { KeyNext, KeyPrevious, KeyPlayPause }) UnregisterHotKey(Handle, key);
-            if (query != null) query.Cancel();
-            player.Dispose();
-            try { store.SaveVolume(); } catch (IOException) { }
-            base.OnFormClosed(e);
+            int i = RowAt(e.Location);
+            if (i != hoverIndex)
+            {
+                hoverIndex = i;
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            hoverIndex = -1;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        {
+            int i = RowAt(e.Location);
+            if (i >= 0 && Activated != null) Activated(i);
+            base.OnMouseDoubleClick(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter && SelectedIndex >= 0 && Activated != null)
+            {
+                Activated(SelectedIndex);
+                e.Handled = e.SuppressKeyPress = true;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count || e.Bounds.Width <= 0) return;
+            SavedFile file = (SavedFile)Items[e.Index];
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            if (row == null || row.Size != e.Bounds.Size)
+            {
+                if (row != null) row.Dispose();
+                row = new Bitmap(e.Bounds.Width, e.Bounds.Height);
+            }
+            using (Graphics g = Graphics.FromImage(row))
+            {
+                Rectangle b = new Rectangle(Point.Empty, row.Size);
+                using (SolidBrush back = new SolidBrush(selected ? Theme.Raised : e.Index == hoverIndex ? Theme.Panel : Theme.Back))
+                    g.FillRectangle(back, b);
+                int left = Theme.S(16);
+                int meta = Theme.S(92);
+                const TextFormatFlags Flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+                TextRenderer.DrawText(g, file.Name, Theme.Strong, new Rectangle(left, Theme.S(7), b.Width - left - meta, Theme.S(22)), Theme.Ink, Flags);
+                TextRenderer.DrawText(g, file.Format.ToUpperInvariant() + "  ·  " + TextUtil.Size(file.Bytes), Theme.Small,
+                    new Rectangle(left, Theme.S(28), b.Width - left - meta, Theme.S(18)), Theme.Muted, Flags);
+                TextRenderer.DrawText(g, "Aç", Theme.Small, new Rectangle(b.Width - meta, 0, meta - Theme.S(12), b.Height),
+                    selected ? Theme.Accent : Theme.Muted, Flags | TextFormatFlags.Right);
+            }
+            e.Graphics.DrawImageUnscaled(row, e.Bounds.Location);
+        }
+    }
+
+    sealed class CreditLabel : Label
+    {
+        public CreditLabel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            AccessibleName = "made by posni";
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent.BackColor);
+            Font font = Theme.Small;
+            const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(e.Graphics, "made by", font, new Point(0, 2), Color.White, Flags);
+            int w = TextRenderer.MeasureText(e.Graphics, "made by", font, Size.Empty, Flags).Width;
+            TextRenderer.DrawText(e.Graphics, "posni", font, new Point(w + Theme.S(5), 2), Theme.Accent, Flags);
         }
     }
 }

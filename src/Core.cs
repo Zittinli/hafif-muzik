@@ -21,15 +21,6 @@ namespace HafifMuzik
             get { return "https://www.youtube.com/watch?v=" + Id; }
         }
 
-        public string ToLine()
-        {
-            return string.Join("\t", new[]
-            {
-                Id, Clean(Title), Clean(Channel), Seconds.ToString(CultureInfo.InvariantCulture)
-            });
-        }
-
-        /// <summary>Geçersiz ya da oynatılamayacak satırlarda null döner (kanal sonuçları, silinmiş videolar).</summary>
         public static Track Parse(string line)
         {
             if (string.IsNullOrEmpty(line)) return null;
@@ -41,10 +32,52 @@ namespace HafifMuzik
             double.TryParse(p[3], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds);
             return new Track { Id = p[0], Title = p[1], Channel = p[2], Seconds = (int)seconds };
         }
+    }
 
-        static string Clean(string s)
+    public sealed class SavedFile
+    {
+        public string Path;
+        public string Name;
+        public string Format;
+        public long Bytes;
+        public DateTime SavedAt;
+
+        public static List<SavedFile> List(string dir)
         {
-            return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+            List<SavedFile> files = new List<SavedFile>();
+            if (!Directory.Exists(dir)) return files;
+            foreach (string path in Directory.GetFiles(dir))
+            {
+                string ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
+                if (Array.IndexOf(Formats.Extensions, ext) < 0) continue;
+                FileInfo info = new FileInfo(path);
+                files.Add(new SavedFile
+                {
+                    Path = path,
+                    Name = System.IO.Path.GetFileNameWithoutExtension(path),
+                    Format = ext,
+                    Bytes = info.Length,
+                    SavedAt = info.LastWriteTime
+                });
+            }
+            files.Sort(delegate(SavedFile a, SavedFile b) { return b.SavedAt.CompareTo(a.SavedAt); });
+            return files;
+        }
+    }
+
+    public static class Formats
+    {
+        public static readonly string[] All = { "mp3", "m4a", "opus", "wav", "flac", "mp4", "webm", "mkv" };
+        public static readonly string[] Extensions = All;
+
+        public static bool IsAudio(string format)
+        {
+            return format == "mp3" || format == "m4a" || format == "opus" || format == "wav" || format == "flac";
+        }
+
+        public static bool IsKnown(string format)
+        {
+            return Array.IndexOf(All, format) >= 0;
         }
     }
 
@@ -52,16 +85,22 @@ namespace HafifMuzik
     {
         public static string Duration(double seconds)
         {
-            if (seconds <= 0 || double.IsNaN(seconds)) return "0:00";
+            if (seconds <= 0 || double.IsNaN(seconds)) return "";
             TimeSpan t = TimeSpan.FromSeconds(seconds);
             return t.TotalHours >= 1
                 ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds)
                 : string.Format("{0}:{1:00}", t.Minutes, t.Seconds);
         }
 
+        public static string Size(long bytes)
+        {
+            if (bytes < 1024 * 1024) return Math.Max(1, bytes / 1024) + " KB";
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.GetCultureInfo("tr-TR")) + " MB";
+        }
+
         /// <summary>
         /// Metni Windows'un argüman ayrıştırma kurallarına göre tek bir argüman yapar.
-        /// Bu olmazsa aramaya yazılan bir tırnak işareti, yt-dlp'ye ek parametre geçirebilir.
+        /// Bu olmazsa kutuya yazılan bir tırnak, yt-dlp'ye ek parametre geçirebilir.
         /// </summary>
         public static string QuoteArg(string arg)
         {
@@ -80,7 +119,7 @@ namespace HafifMuzik
 
         /// <summary>
         /// Kutuya yazılanı yt-dlp hedefine çevirir. Yalnızca YouTube bağlantıları adres sayılır;
-        /// yt-dlp yüzlerce siteyi açabildiği için geri kalan her şey aramaya gider.
+        /// geri kalan her şey aramaya gider.
         /// </summary>
         public static string ToTarget(string input, int searchCount)
         {
@@ -101,6 +140,17 @@ namespace HafifMuzik
             return host == "youtu.be" || host == "youtube.com" || host.EndsWith(".youtube.com");
         }
 
+        /// <summary>yt-dlp'nin ilerleme satırından 0-1 arası oranı okur. Satır ilerleme değilse -1 döner.</summary>
+        public static double ProgressOf(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return -1;
+            Match m = Regex.Match(line, @"\[download\]\s+(\d+(?:\.\d+)?)%");
+            if (!m.Success) return -1;
+            double percent;
+            if (!double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out percent)) return -1;
+            return Math.Max(0, Math.Min(1, percent / 100.0));
+        }
+
         public static string FriendlyError(string raw)
         {
             string s = (raw ?? "").ToLowerInvariant().Replace('\u2019', '\'');
@@ -111,58 +161,12 @@ namespace HafifMuzik
             if (s.Contains("private") || s.Contains("playlist does not exist"))
                 return "Bulunamadı ya da gizli. Listeni \"liste dışı\" yaparsan açılır.";
             if (s.Contains("video unavailable") || s.Contains("not available"))
-                return "Bu şarkı kaldırılmış ya da ülkende açılmıyor.";
+                return "Bu kayıt kaldırılmış ya da ülkende açılmıyor.";
             if (s.Contains("confirm your age"))
-                return "Bu şarkı yaş sınırlı olduğu için hesapsız açılmıyor.";
-            return "Açılamadı. Menüden \"YouTube desteğini güncelle\"yi dene.";
-        }
-    }
-
-    public sealed class Store
-    {
-        readonly string favoritesPath;
-        readonly string volumePath;
-        public readonly List<Track> Favorites = new List<Track>();
-        public int Volume = 70;
-
-        public Store(string dir)
-        {
-            Directory.CreateDirectory(dir);
-            favoritesPath = Path.Combine(dir, "favoriler.txt");
-            volumePath = Path.Combine(dir, "ses.txt");
-
-            if (File.Exists(favoritesPath))
-                foreach (string line in File.ReadAllLines(favoritesPath, Encoding.UTF8))
-                {
-                    Track t = Track.Parse(line);
-                    if (t != null) Favorites.Add(t);
-                }
-
-            int v;
-            if (File.Exists(volumePath) && int.TryParse(File.ReadAllText(volumePath), out v))
-                Volume = Math.Max(0, Math.Min(100, v));
-        }
-
-        public bool IsFavorite(Track t)
-        {
-            return t != null && Favorites.Exists(delegate(Track f) { return f.Id == t.Id; });
-        }
-
-        public void ToggleFavorite(Track t)
-        {
-            if (Favorites.RemoveAll(delegate(Track f) { return f.Id == t.Id; }) == 0)
-                Favorites.Insert(0, t);
-
-            // Yazma yarıda kesilirse eski liste kaybolmasın diye önce geçici dosyaya yazılır.
-            string temp = favoritesPath + ".yeni";
-            File.WriteAllLines(temp, Favorites.ConvertAll(delegate(Track f) { return f.ToLine(); }), new UTF8Encoding(false));
-            if (File.Exists(favoritesPath)) File.Replace(temp, favoritesPath, null);
-            else File.Move(temp, favoritesPath);
-        }
-
-        public void SaveVolume()
-        {
-            File.WriteAllText(volumePath, Volume.ToString(CultureInfo.InvariantCulture));
+                return "Bu kayıt yaş sınırlı olduğu için hesapsız indirilemiyor.";
+            if (s.Contains("ffmpeg") || s.Contains("ffprobe"))
+                return "Dönüştürücü eksik. Menüden kurulumu yeniden dene.";
+            return "İndirilemedi. Tekrarlarsa menüden YouTube desteğini güncelle.";
         }
     }
 }

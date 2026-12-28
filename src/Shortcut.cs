@@ -62,7 +62,7 @@ namespace HafifMuzik
             link.SetPath(target);
             link.SetWorkingDirectory(dataDir);
             link.SetIconLocation(target, 0);
-            link.SetDescription("Tarayıcı açmadan YouTube'dan müzik dinle");
+            link.SetDescription("YouTube kayıtlarını indir");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             ((IPersistFile)link).Save(Path.Combine(desktop, "Hafif Müzik.lnk"), true);
             Marshal.ReleaseComObject(link);

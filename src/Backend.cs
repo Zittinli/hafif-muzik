@@ -97,32 +97,34 @@ namespace HafifMuzik
         public static long OfSelf() { return Of(GetCurrentProcess()); }
     }
 
-    /// <summary>mpv, yt-dlp ve deno'yu resmi GitHub sayfalarından indirir, SHA-256 özetlerini doğrular.</summary>
+    /// <summary>yt-dlp, ffmpeg ve deno'yu resmi sayfalarından indirir, SHA-256 özetlerini doğrular.</summary>
     sealed class Components
     {
-        const string MpvUrl = "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip";
-        const string MpvHash = "c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd";
         const string DenoUrl = "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip";
         const string DenoHash = "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d";
         const string YtDlpBase = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
         const string YtDlpZip = "yt-dlp_win.zip";
+        const string FfmpegUrl = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip";
+        const string FfmpegHash = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
 
         readonly string bin;
-        public readonly string Mpv, YtDlp;
-        readonly string deno, ytDlpDir;
+        public readonly string YtDlp, Folder;
+        readonly string deno, ffmpeg, ffprobe, ytDlpDir;
 
         public Components(string dataDir)
         {
             bin = Path.Combine(dataDir, "bin");
-            Mpv = Path.Combine(bin, "mpv.exe");
+            Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Hafif Müzik");
             deno = Path.Combine(bin, "deno.exe");
+            ffmpeg = Path.Combine(bin, "ffmpeg.exe");
+            ffprobe = Path.Combine(bin, "ffprobe.exe");
             ytDlpDir = Path.Combine(bin, "yt-dlp");
             YtDlp = Path.Combine(ytDlpDir, "yt-dlp.exe");
         }
 
         public bool Ready
         {
-            get { return File.Exists(Mpv) && File.Exists(deno) && File.Exists(YtDlp); }
+            get { return File.Exists(deno) && File.Exists(ffmpeg) && File.Exists(ffprobe) && File.Exists(YtDlp); }
         }
 
         public ProcessStartInfo StartInfo(string exe, string arguments)
@@ -139,12 +141,13 @@ namespace HafifMuzik
         public void Install(Action<string, double> progress)
         {
             Directory.CreateDirectory(bin);
-            if (!File.Exists(Mpv))
-                InstallSingle(MpvUrl, MpvHash, "mpv.exe", Mpv, delegate(double p) { progress("Müzik oynatıcı indiriliyor (1/3)", p); });
+            Directory.CreateDirectory(Folder);
             if (!File.Exists(YtDlp))
-                InstallYtDlp(delegate(double p) { progress("YouTube desteği indiriliyor (2/3)", p); });
+                InstallYtDlp(delegate(double p) { progress("İndirme motoru geliyor (1/3)", p); });
+            if (!File.Exists(ffmpeg) || !File.Exists(ffprobe))
+                InstallFfmpeg(delegate(double p) { progress("Dönüştürücü geliyor (2/3)", p); });
             if (!File.Exists(deno))
-                InstallSingle(DenoUrl, DenoHash, "deno.exe", deno, delegate(double p) { progress("Yardımcı parça indiriliyor (3/3)", p); });
+                InstallSingle(DenoUrl, DenoHash, "deno.exe", deno, delegate(double p) { progress("Yardımcı parça geliyor (3/3)", p); });
         }
 
         public void InstallYtDlp(Action<double> progress)
@@ -169,6 +172,35 @@ namespace HafifMuzik
             if (Directory.Exists(ytDlpDir)) Directory.Move(ytDlpDir, old);
             Directory.Move(fresh, ytDlpDir);
             try { DeleteDir(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        void InstallFfmpeg(Action<double> progress)
+        {
+            string zip = Download(FfmpegUrl, FfmpegHash, progress);
+            try
+            {
+                using (ZipArchive archive = ZipFile.OpenRead(zip))
+                {
+                    ExtractNamed(archive, "ffmpeg.exe", ffmpeg);
+                    ExtractNamed(archive, "ffprobe.exe", ffprobe);
+                }
+            }
+            finally { File.Delete(zip); }
+        }
+
+        static void ExtractNamed(ZipArchive archive, string fileName, string target)
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                if (!entry.FullName.Replace('\\', '/').EndsWith("/bin/" + fileName, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(entry.Name, fileName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                entry.ExtractToFile(target + ".yeni", true);
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(target + ".yeni", target);
+                return;
+            }
+            throw new InvalidDataException(fileName + " arşivde yok.");
         }
 
         void InstallSingle(string url, string hash, string entryName, string target, Action<double> progress)
@@ -287,282 +319,83 @@ namespace HafifMuzik
         }
     }
 
-    /// <summary>Penceresiz mpv'yi adlandırılmış kanal üzerinden JSON komutlarıyla yönetir.</summary>
-    sealed class Player : IDisposable
+
+    /// <summary>Seçilen kaydı istenen biçimde indirir. Aynı anda tek indirme çalışır.</summary>
+    sealed class DownloadJob
     {
-        readonly Components components;
-        readonly Action<Action> post;
-        readonly object writeLock = new object();
-        readonly JavaScriptSerializer json = new JavaScriptSerializer();
-        readonly Dictionary<int, Action<object>> replies = new Dictionary<int, Action<object>>();
+        readonly ProcessJob job = new ProcessJob();
+        volatile bool cancelled;
 
-        ProcessJob job;
-        Process process;
-        NamedPipeClientStream pipe;
-        int nextRequest, volume;
-        int currentEntry = -1;
-        string lastLog;
-        bool disposed, starting;
-        Track pending;
-
-        public double Position { get; private set; }
-        public double Duration { get; private set; }
-        public bool Paused { get; private set; }
-        public bool Loading { get; private set; }
-        public bool Active { get; private set; }
-
-        public event Action Changed;
-        public event Action Finished;
-        public event Action<string> Failed;
-
-        /// <summary>post, verilen işi arayüz iş parçacığında çalıştırır; bütün durum yalnızca orada değişir.</summary>
-        public Player(Components components, Action<Action> post)
+        public static DownloadJob Start(Components components, Track track, string format,
+            Action<double, string> progress, Action<string, string> done)
         {
-            this.components = components;
-            this.post = post;
-        }
-
-        public long MemoryBytes
-        {
-            get { return process == null ? 0 : Memory.Of(process.Handle); }
-        }
-
-        public void Play(Track track, int volume)
-        {
-            this.volume = volume;
-            Active = Loading = true;
-            Paused = false;
-            Position = 0;
-            Duration = track.Seconds;
-            lastLog = null;
-            pending = track;
-            if (pipe != null) LoadPending();
-            else if (!starting) Launch();
-            Raise(Changed);
-        }
-
-        void LoadPending()
-        {
-            // Yanıt gelene kadar -1: önceki parçanın kapanış olayı yeni parçanınki sanılmasın.
-            currentEntry = -1;
-            Send(null, "set_property", "pause", false);
-            Send(delegate(object data)
-            {
-                Dictionary<string, object> d = data as Dictionary<string, object>;
-                if (d != null && d.ContainsKey("playlist_entry_id")) currentEntry = Convert.ToInt32(d["playlist_entry_id"]);
-            }, "loadfile", "ytdl://" + pending.Url, "replace");
-        }
-
-        /// <summary>mpv ilk şarkıda başlatılır. Yavaş bilgisayarda pencere donmasın diye bağlantı arka planda kurulur.</summary>
-        void Launch()
-        {
-            starting = true;
-            string name = "hafifmuzik-" + Guid.NewGuid().ToString("N");
-            string args = "--no-config --idle=yes --no-video --no-terminal --audio-display=no"
-                + " --osc=no --load-stats-overlay=no --load-console=no --load-commands=no --load-select=no"
-                + " --load-positioning=no --load-auto-profiles=no --load-scripts=no"
-                + " --input-default-bindings=no --input-media-keys=no --media-controls=no"
-                + " --demuxer-max-bytes=16MiB --demuxer-max-back-bytes=4MiB"
-                + " --ytdl-format=bestaudio/best --ytdl-raw-options=ignore-config="
-                + " --audio-client-name=" + TextUtil.QuoteArg("Hafif Müzik")
-                + @" --input-ipc-server=\\.\pipe\" + name;
-
-            Thread t = new Thread(delegate()
-            {
-                ProcessJob newJob = new ProcessJob();
-                Process newProcess = null;
-                NamedPipeClientStream newPipe = null;
-                try
-                {
-                    newProcess = Process.Start(components.StartInfo(components.Mpv, args));
-                    newJob.Add(newProcess);
-                    newPipe = Connect(name, newProcess);
-                }
-                catch (Exception ex)
-                {
-                    newJob.Dispose();
-                    string message = ex.Message;
-                    post(delegate { starting = false; if (!disposed) Fail(message); });
-                    return;
-                }
-                post(delegate
-                {
-                    starting = false;
-                    if (disposed) { newPipe.Dispose(); newJob.Dispose(); return; }
-                    job = newJob;
-                    process = newProcess;
-                    pipe = newPipe;
-                    Thread reader = new Thread(delegate() { ReadLoop(newPipe); });
-                    reader.IsBackground = true;
-                    reader.Start();
-                    Send(null, "observe_property", 1, "pause");
-                    Send(null, "observe_property", 2, "duration");
-                    Send(null, "request_log_messages", "error");
-                    Send(null, "set_property", "volume", volume);
-                    LoadPending();
-                });
-            });
+            DownloadJob job = new DownloadJob();
+            Thread t = new Thread(delegate() { job.Run(components, track, format, progress, done); });
             t.IsBackground = true;
             t.Start();
+            return job;
         }
 
-        static NamedPipeClientStream Connect(string name, Process process)
+        public void Cancel()
         {
-            NamedPipeClientStream p = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-            DateTime limit = DateTime.UtcNow.AddSeconds(30);
-            while (true)
-            {
-                try { p.Connect(500); return p; }
-                catch (Exception ex)
-                {
-                    if (!(ex is TimeoutException || ex is IOException)) throw;
-                    if (process.HasExited || DateTime.UtcNow > limit)
-                    {
-                        p.Dispose();
-                        throw new IOException("Oynatıcı başlatılamadı.");
-                    }
-                    Thread.Sleep(50);
-                }
-            }
+            cancelled = true;
+            job.Dispose();
         }
 
-        public void TogglePause()
+        void Run(Components components, Track track, string format, Action<double, string> progress, Action<string, string> done)
         {
-            if (Active) Send(null, "set_property", "pause", !Paused);
-        }
-
-        public void Seek(double seconds)
-        {
-            if (!Active || Loading) return;
-            Position = seconds;
-            Send(null, "seek", seconds, "absolute");
-        }
-
-        public void SetVolume(int volume)
-        {
-            this.volume = volume;
-            Send(null, "set_property", "volume", volume);
-        }
-
-        public void PollPosition()
-        {
-            if (!Active || Loading || Paused) return;
-            Send(delegate(object data) { if (data != null) Position = Convert.ToDouble(data); }, "get_property", "time-pos");
-        }
-
-        void Send(Action<object> reply, params object[] command)
-        {
-            NamedPipeClientStream p = pipe;
-            if (p == null) return;
-            int id = ++nextRequest;
-            if (reply != null) replies[id] = reply;
-            Dictionary<string, object> message = new Dictionary<string, object>();
-            message["command"] = command;
-            message["request_id"] = id;
-            byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(message) + "\n");
-            try { lock (writeLock) { p.Write(bytes, 0, bytes.Length); p.Flush(); } }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
-        }
-
-        void ReadLoop(NamedPipeClientStream source)
-        {
-            JavaScriptSerializer parser = new JavaScriptSerializer();
+            string error = null, saved = null;
             try
             {
-                using (StreamReader reader = new StreamReader(source, new UTF8Encoding(false)))
+                Directory.CreateDirectory(components.Folder);
+                string output = Path.Combine(components.Folder, "%(title).180B [%(id)s].%(ext)s");
+                // ffmpeg, yt-dlp klasörünün bir üstündeki bin klasöründedir.
+                string bin = Path.GetDirectoryName(Path.GetDirectoryName(components.YtDlp));
+                StringBuilder args = new StringBuilder();
+                args.Append("--ignore-config --no-warnings --newline --no-mtime --no-playlist --encoding utf-8 ");
+                args.Append("--ffmpeg-location ").Append(TextUtil.QuoteArg(bin));
+                args.Append(" -o ").Append(TextUtil.QuoteArg(output));
+                if (Formats.IsAudio(format))
+                    args.Append(" -x --audio-format ").Append(format).Append(" --audio-quality 0");
+                else if (format == "mp4")
+                    args.Append(" -f ").Append(TextUtil.QuoteArg("bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b")).Append(" --merge-output-format mp4");
+                else
+                    args.Append(" -f ").Append(TextUtil.QuoteArg("bv*+ba/b")).Append(" --merge-output-format ").Append(format);
+                args.Append(" --print after_move:filepath -- ").Append(TextUtil.QuoteArg(track.Url));
+
+                ProcessStartInfo info = components.StartInfo(components.YtDlp, args.ToString());
+                info.RedirectStandardOutput = info.RedirectStandardError = true;
+                info.StandardOutputEncoding = info.StandardErrorEncoding = Encoding.UTF8;
+                StringBuilder stderr = new StringBuilder();
+                using (Process p = Process.Start(info))
                 {
-                    string line;
-                    while ((line = reader.ReadLine()) != null)
+                    job.Add(p);
+                    p.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
-                        Dictionary<string, object> m = parser.DeserializeObject(line) as Dictionary<string, object>;
-                        if (m != null) post(delegate { if (pipe == source) Handle(m); });
-                    }
+                        if (e.Data == null) return;
+                        if (File.Exists(e.Data)) saved = e.Data;
+                    };
+                    p.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                    {
+                        if (e.Data == null) return;
+                        stderr.AppendLine(e.Data);
+                        double part = TextUtil.ProgressOf(e.Data);
+                        if (part >= 0) progress(part, "İndiriliyor");
+                        else if (e.Data.IndexOf("[ExtractAudio]", StringComparison.OrdinalIgnoreCase) >= 0
+                            || e.Data.IndexOf("[Merger]", StringComparison.OrdinalIgnoreCase) >= 0)
+                            progress(1, "Dönüştürülüyor");
+                    };
+                    p.BeginOutputReadLine();
+                    p.BeginErrorReadLine();
+                    p.WaitForExit();
+                    if (cancelled) return;
+                    if (p.ExitCode != 0 || saved == null || !File.Exists(saved))
+                        error = stderr.Length > 0 ? stderr.ToString() : "Dosya oluşmadı.";
                 }
             }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
-            post(delegate
-            {
-                if (disposed || pipe != source) return;
-                bool wasActive = Active;
-                Shutdown();
-                if (wasActive) Fail("Oynatıcı beklenmedik şekilde kapandı.");
-            });
-        }
-
-        void Handle(Dictionary<string, object> m)
-        {
-            object value;
-            if (!m.TryGetValue("event", out value))
-            {
-                Action<object> reply;
-                int id = m.TryGetValue("request_id", out value) ? Convert.ToInt32(value) : 0;
-                if (!replies.TryGetValue(id, out reply)) return;
-                replies.Remove(id);
-                m.TryGetValue("data", out value);
-                reply(value);
-                return;
-            }
-
-            switch ((string)value)
-            {
-                case "property-change":
-                    m.TryGetValue("data", out value);
-                    if ((string)m["name"] == "pause" && value is bool) Paused = (bool)value;
-                    if ((string)m["name"] == "duration" && value != null) Duration = Convert.ToDouble(value);
-                    Raise(Changed);
-                    break;
-                case "playback-restart":
-                    if (!Active) break;
-                    Loading = false;
-                    Raise(Changed);
-                    break;
-                case "log-message":
-                    lastLog = (lastLog + " " + m["text"]).Trim();
-                    break;
-                case "end-file":
-                    if (!m.TryGetValue("playlist_entry_id", out value) || Convert.ToInt32(value) != currentEntry) break;
-                    string reason = (string)m["reason"];
-                    if (reason == "eof")
-                    {
-                        Active = Loading = false;
-                        Raise(Changed);
-                        Raise(Finished);
-                    }
-                    else if (reason == "error") Fail(lastLog);
-                    break;
-            }
-        }
-
-        void Fail(string raw)
-        {
-            Active = Loading = false;
-            Raise(Changed);
-            if (Failed != null) Failed(raw);
-        }
-
-        static void Raise(Action handler)
-        {
-            if (handler != null) handler();
-        }
-
-        void Shutdown()
-        {
-            NamedPipeClientStream p = pipe;
-            pipe = null;
-            replies.Clear();
-            if (p != null) p.Dispose();
-            if (job != null) job.Dispose();
-            job = null;
-            if (process != null) process.Dispose();
-            process = null;
-        }
-
-        public void Dispose()
-        {
-            disposed = true;
-            Shutdown();
+            catch (Exception ex) { if (!cancelled) error = ex.Message; }
+            finally { job.Dispose(); }
+            if (!cancelled) done(saved, error);
         }
     }
 }

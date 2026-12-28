@@ -373,20 +373,22 @@ namespace HafifMuzik
 
                 bool favorite = IsFavorite != null && IsFavorite(t);
                 int heart = Theme.S(18);
-                if (favorite || selected || e.Index == hoverIndex)
+                bool showHeart = HeartClicked != null && (favorite || selected || e.Index == hoverIndex);
+                if (showHeart)
                     Icons.Draw(g, favorite ? Glyph.HeartFull : Glyph.Heart,
                         new RectangleF(b.Right - HeartWidth + (HeartWidth - heart) / 2f, b.Y + (b.Height - heart) / 2f, heart, heart),
                         favorite ? Theme.Accent : Theme.Muted);
 
+                int side = HeartClicked != null ? HeartWidth : Theme.S(8);
                 int durationWidth = Theme.S(54);
-                int textWidth = b.Right - HeartWidth - durationWidth - left;
+                int textWidth = b.Right - side - durationWidth - left;
                 const TextFormatFlags Flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
                 TextRenderer.DrawText(g, t.Title, Theme.Strong, new Rectangle(left, b.Y + Theme.S(7), textWidth, Theme.S(21)),
                     playing ? Theme.Accent : Theme.Ink, Flags);
                 TextRenderer.DrawText(g, t.Channel, Theme.Small, new Rectangle(left, b.Y + Theme.S(28), textWidth, Theme.S(18)), Theme.Muted, Flags);
                 if (t.Seconds > 0)
                     TextRenderer.DrawText(g, TextUtil.Duration(t.Seconds), Theme.Small,
-                        new Rectangle(b.Right - HeartWidth - durationWidth, b.Y, durationWidth, b.Height), Theme.Muted, Flags | TextFormatFlags.Right);
+                        new Rectangle(b.Right - side - durationWidth, b.Y, durationWidth, b.Height), Theme.Muted, Flags | TextFormatFlags.Right);
             }
             e.Graphics.DrawImageUnscaled(row, e.Bounds.Location);
         }
