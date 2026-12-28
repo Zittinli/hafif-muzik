@@ -14,6 +14,7 @@ Tarayıcı açmadan YouTube'dan müzik dinlemek için küçük bir Windows uygul
 
 1. `derle.bat` dosyasına çift tıkla. Windows'un içindeki C# derleyicisi `HafifMuzik.exe` dosyasını üretir ve açar.
 2. İlk açılışta **İndir ve kur**'a bas. Yaklaşık 130 MB iner.
+3. Masaüstüne gelen **Hafif Müzik** kısayolunu kullan. İndirdiğin klasörü silebilirsin. Kısayolu silersen menüdeki **Masaüstüne kısayol ekle** ile geri getirebilirsin.
 
 Kısayollar: `Ctrl+F` arama, `Enter` seçili şarkıyı çalma, `Boşluk` (liste seçiliyken) duraklatma.
 
@@ -35,7 +36,7 @@ Güvenlikle ilgili kararlar:
 - Yalnızca YouTube adresleri bağlantı sayılır, geri kalan her şey aramadır (`TextUtil.ToTarget`).
 - Google hesabına giriş yapılmaz, parola veya çerez okunmaz.
 
-Veriler `%LOCALAPPDATA%\HafifMuzik` klasöründedir. Uygulamayı kaldırmak için bu klasörü ve `HafifMuzik.exe` dosyasını sil.
+Veriler `%LOCALAPPDATA%\HafifMuzik` klasöründedir. Uygulamayı kaldırmak için bu klasörü ve masaüstündeki kısayolu sil.
 
 ## Sınırlar
 

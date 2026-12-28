@@ -143,6 +143,7 @@ namespace HafifMuzik
             RefreshPlayer();
             setup.Visible = !components.Ready;
             search.Enabled = go.Enabled = updateItem.Enabled = components.Ready;
+            if (components.Ready) AddShortcut(false);
         }
 
         void BuildTop()
@@ -190,7 +191,9 @@ namespace HafifMuzik
             updateItem.Click += delegate { UpdateYouTubeSupport(); };
             ToolStripMenuItem folder = new ToolStripMenuItem("Uygulama klasörünü aç");
             folder.Click += delegate { Process.Start("explorer.exe", TextUtil.QuoteArg(dataDir)); };
-            menu.Items.AddRange(new ToolStripItem[] { updateItem, folder });
+            ToolStripMenuItem shortcut = new ToolStripMenuItem("Masaüstüne kısayol ekle");
+            shortcut.Click += delegate { AddShortcut(true); };
+            menu.Items.AddRange(new ToolStripItem[] { shortcut, updateItem, folder });
             foreach (ToolStripItem item in menu.Items) item.ForeColor = Theme.Ink;
             menuButton.Click += delegate { menu.Show(menuButton, new Point(menuButton.Width - menu.PreferredSize.Width, menuButton.Height)); };
 
@@ -357,9 +360,26 @@ namespace HafifMuzik
                     return;
                 }
                 setup.Visible = false;
+                AddShortcut(false);
                 search.Enabled = go.Enabled = updateItem.Enabled = true;
                 search.Focus();
             });
+        }
+
+        void AddShortcut(bool requested)
+        {
+            try
+            {
+                bool created = true;
+                if (requested) Shortcut.Create(dataDir, Application.ExecutablePath);
+                else created = Shortcut.Install(dataDir, Application.ExecutablePath);
+                if (created) ShowStatus("Masaüstüne \"Hafif Müzik\" kısayolu eklendi.");
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException || ex is COMException)) throw;
+                ShowStatus("Kısayol eklenemedi: " + ex.Message);
+            }
         }
 
         void UpdateYouTubeSupport()
