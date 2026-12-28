@@ -12,9 +12,10 @@ YouTube kayıtlarını bilgisayara indirmek için küçük bir Windows uygulamas
 
 64 bit Windows 10 veya 11 gerekir.
 
-1. `HafifMuzik.exe` dosyasını aç. Kaynak koddan üretmek için `derle.bat` dosyasına çift tıkla.
-2. İlk açılışta **İndir ve kur**'a bas. Yaklaşık 190 MB iner.
-3. Masaüstündeki **Hafif Müzik** kısayolunu kullan.
+1. Depodaki `HafifMuzik.zip` dosyasını indir, sağ tıklayıp **Tümünü ayıkla** de.
+2. `HafifMuzik.exe` dosyasını aç. Kaynak koddan üretmek için `kaynak-kod` içindeki `derle.bat` dosyasına çift tıkla.
+3. İlk açılışta **İndir ve kur**'a bas. Yaklaşık 190 MB iner.
+4. Masaüstündeki **Hafif Müzik** kısayolunu kullan.
 
 ## Kullanım
 
