@@ -225,7 +225,7 @@ namespace HafifMuzik
             nowTitle.Font = Theme.Strong;
             nowTitle.ForeColor = Theme.Ink;
             total.TextAlign = memory.TextAlign = ContentAlignment.MiddleRight;
-            elapsed.TextAlign = ContentAlignment.MiddleLeft;
+            nowTitle.TextAlign = nowChannel.TextAlign = elapsed.TextAlign = ContentAlignment.MiddleLeft;
             tips.SetToolTip(memory, "Uygulama ile oynatıcının birlikte kullandığı RAM");
 
             play.Filled = true;
@@ -262,9 +262,10 @@ namespace HafifMuzik
             {
                 int m = Theme.S(16), w = bottom.Width, hs = Theme.S(36);
                 heart.SetBounds(w - m - hs, Theme.S(12), hs, hs);
-                nowTitle.SetBounds(m, Theme.S(12), heart.Left - m - Theme.S(8), Theme.S(21));
-                nowChannel.SetBounds(m, Theme.S(33), nowTitle.Width, Theme.S(17));
-                int y = Theme.S(56), tw = Theme.S(46), sh = Theme.S(20);
+                // Yükseklik yazı tipinden alınır; sabit değerler Segoe UI'da ş, ç ve y'nin altını kesiyordu.
+                nowTitle.SetBounds(m, Theme.S(8), heart.Left - m - Theme.S(8), nowTitle.Font.Height + Theme.S(5));
+                nowChannel.SetBounds(m, nowTitle.Bottom, nowTitle.Width, nowChannel.Font.Height + Theme.S(6));
+                int y = Theme.S(58), tw = Theme.S(46), sh = Theme.S(20);
                 elapsed.SetBounds(m, y, tw, sh);
                 total.SetBounds(w - m - tw, y, tw, sh);
                 seek.SetBounds(elapsed.Right, y, total.Left - elapsed.Right, sh);
